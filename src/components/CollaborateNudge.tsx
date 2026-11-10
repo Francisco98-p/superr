@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { MERCADO_PAGO } from "./CollaborateButton";
 
 // Mismo link de Mercado Pago que la lista de compras inteligente: la persona pone el monto ($1.000).
@@ -11,6 +11,8 @@ const PAID_KEY = "pss.colaboro";
 const FIRST_AT = 6; // "más de 5 búsquedas"
 const EVERY = 10; // después, cada 10 búsquedas más
 const PAID_QUIET_DAYS = 30;
+// Al entrar: una vez por visita (pestaña), salvo que haya colaborado en los últimos 30 días.
+const ENTRY_KEY = "pss.popup-entrada";
 
 function read(key: string): string | null {
   try {
@@ -28,23 +30,58 @@ function write(key: string, value: string) {
   }
 }
 
+function pagoReciente(): boolean {
+  const paidAt = Number(read(PAID_KEY)) || 0;
+  return !!paidAt && Date.now() - paidAt < PAID_QUIET_DAYS * 86400000;
+}
+
+/** Una vez por visita: sessionStorage se borra al cerrar la pestaña. */
+function yaSeMostroEnLaVisita(): boolean {
+  try {
+    return !!sessionStorage.getItem(ENTRY_KEY);
+  } catch {
+    return true;
+  }
+}
+
+function marcarMostradoEnLaVisita() {
+  try {
+    sessionStorage.setItem(ENTRY_KEY, "1");
+  } catch {}
+}
+
 /**
- * Cartel para colaborar con el programador: aparece cuando la persona ya buscó más de 5 veces
- * (y después cada 10 búsquedas), salvo que haya tocado pagar en los últimos 30 días.
+ * Cartel para colaborar con el programador: aparece apenas se entra al sitio (una vez por visita) y cuando la
+ * persona ya buscó más de 5 veces (y después cada 10 búsquedas), salvo que haya tocado pagar en los últimos 30 días.
  * `searches` cambia cada vez que termina una búsqueda.
  */
 export default function CollaborateNudge({ searches }: { searches: number }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const [alEntrar, setAlEntrar] = useState(false);
+
+  useEffect(() => {
+    if (pagoReciente() || yaSeMostroEnLaVisita()) return;
+    // Un instante después de cargar, para que se vea la página detrás.
+    const t = setTimeout(() => {
+      if (dialog.current?.open) return;
+      marcarMostradoEnLaVisita();
+      setAlEntrar(true);
+      dialog.current?.showModal();
+    }, 800);
+    return () => clearTimeout(t);
+  }, []);
 
   useEffect(() => {
     if (!searches) return;
     const count = (Number(read(COUNT_KEY)) || 0) + 1;
     write(COUNT_KEY, String(count));
-    const paidAt = Number(read(PAID_KEY)) || 0;
-    if (paidAt && Date.now() - paidAt < PAID_QUIET_DAYS * 86400000) return;
+    if (pagoReciente()) return;
     const due = count === FIRST_AT || (count > FIRST_AT && (count - FIRST_AT) % EVERY === 0);
-    if (due && !dialog.current?.open) dialog.current?.showModal();
+    if (due && !dialog.current?.open) {
+      setAlEntrar(false);
+      dialog.current?.showModal();
+    }
   }, [searches]);
 
   return (
@@ -58,11 +95,11 @@ export default function CollaborateNudge({ searches }: { searches: number }) {
         ☕
       </p>
       <h2 id={titleId} className="mt-2 text-xl font-bold text-neutral-900">
-        ¿Te está sirviendo? Colaborá con el programador
+        {alEntrar ? "Colaborá con el programador" : "¿Te está sirviendo? Colaborá con el programador"}
       </h2>
       <p className="mt-2 text-sm">
-        Ya hiciste varias búsquedas. Este sitio es gratis y sin publicidad, y mantenerlo tiene un costo. Con $1.000 me
-        ayudás a que siga funcionando.
+        {alEntrar ? "Este sitio es gratis y sin publicidad, pero mantenerlo tiene un costo." : "Ya hiciste varias búsquedas. Este sitio es gratis y sin publicidad, y mantenerlo tiene un costo."}{" "}
+        Con <strong className="font-bold text-neutral-900">{MONTO}</strong> me ayudás a mantener la app funcionando.
       </p>
       <a
         href={MERCADO_PAGO}
@@ -82,7 +119,7 @@ export default function CollaborateNudge({ searches }: { searches: number }) {
         onClick={() => dialog.current?.close()}
         className="mt-3 w-full rounded-lg border border-black/15 px-4 py-2.5 text-sm font-medium hover:bg-neutral-50"
       >
-        Ahora no, seguir buscando
+        {alEntrar ? "Ahora no, ir a buscar precios" : "Ahora no, seguir buscando"}
       </button>
       <p className="mt-3 text-center text-xs text-neutral-500">A nombre de Francisco Tejada. ¡Gracias!</p>
     </dialog>
