@@ -103,6 +103,15 @@ export async function listarAlertasActivas(limit = 100): Promise<Alerta[]> {
   return r.ok && Array.isArray(r.data) ? r.data : [];
 }
 
+/** Todas las alertas (activas primero), para el panel de admin. */
+export async function listarAlertas(limit = 200): Promise<Alerta[]> {
+  const r = await rest<Alerta[]>(
+    `alertas?order=activa.desc,created_at.desc&limit=${limit}`,
+    { method: "GET" },
+  );
+  return r.ok && Array.isArray(r.data) ? r.data : [];
+}
+
 export async function marcarNotificada(id: string, precio: number): Promise<void> {
   await rest(`alertas?id=eq.${id}`, {
     method: "PATCH",
@@ -113,5 +122,13 @@ export async function marcarNotificada(id: string, precio: number): Promise<void
       // Si bajó, actualizamos la referencia para no spamear con el mismo precio
       precio_referencia: precio,
     }),
+  });
+}
+
+export async function setAlertaActiva(id: string, activa: boolean): Promise<void> {
+  await rest(`alertas?id=eq.${id}`, {
+    method: "PATCH",
+    prefer: "return=minimal",
+    body: JSON.stringify({ activa }),
   });
 }
