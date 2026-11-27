@@ -42,8 +42,9 @@ export async function sendPriceAlert(opts: PriceMail): Promise<{ ok: boolean; vi
   const subject = bajo ? `Bajó de precio: ${opts.product}` : `Precio actual: ${opts.product}`;
   const html = htmlBody(opts, bajo);
 
-  const gmailUser = process.env.GMAIL_USER;
-  const gmailPass = process.env.GMAIL_APP_PASSWORD;
+  const gmailUser = process.env.GMAIL_USER?.trim();
+  // Google muestra la clave con espacios; SMTP la pide sin espacios.
+  const gmailPass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "");
   if (gmailUser && gmailPass) {
     try {
       const transporter = nodemailer.createTransport({
