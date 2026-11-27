@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { sendPriceAlert } from "@/lib/email";
 import { searchAll } from "@/lib/search";
 import { listarAlertasActivas, marcarNotificada, supabaseConfigured } from "@/lib/supabase";
 import { STORES } from "@/lib/stores";
@@ -35,20 +36,20 @@ export async function GET(request: NextRequest) {
       // Solo avisamos si bajó al menos 2% (evita ruido por redondeos)
       if (cheapest.price >= a.precio_referencia * 0.98) continue;
 
-      const enviado = await sendEmail({
+      const enviado = await sendPriceAlert({
         to: a.email,
         product: a.product_name,
-        before: a.precio_referencia,
+        before: Number(a.precio_referencia),
         after: cheapest.price,
         store: STORES[cheapest.store]?.name ?? cheapest.store,
         url: "https://precios-super-sanjuan.vercel.app/",
       });
 
-      if (enviado) {
+      if (enviado.ok) {
         await marcarNotificada(a.id, cheapest.price);
         avisados.push({ email: a.email, ean: a.ean, antes: a.precio_referencia, ahora: cheapest.price });
       } else {
-        errores.push(`email no enviado: ${a.ean}`);
+        errores.push(`email no enviado (${a.ean}): ${enviado.error ?? ""}`);
       }
     } catch (e) {
       errores.push(`${a.ean}: ${e instanceof Error ? e.message : "error"}`);
@@ -56,53 +57,4 @@ export async function GET(request: NextRequest) {
   }
 
   return Response.json({ checked: alertas.length, avisados: avisados.length, detalle: avisados, errores });
-}
-
-async function sendEmail(opts: {
-  to: string;
-  product: string;
-  before: number;
-  after: number;
-  store: string;
-  url: string;
-}): Promise<boolean> {
-  const key = process.env.RESEND_API_KEY;
-  const from = process.env.RESEND_FROM ?? "Precios Super San Juan <onboarding@resend.dev>";
-  if (!key) {
-    console.warn("[alertas] RESEND_API_KEY no configurada; no se envió email a", opts.to);
-    return false;
-  }
-
-  const money = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
-  const ahorro = opts.before - opts.after;
-
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from,
-      to: [opts.to],
-      subject: `Bajó de precio: ${opts.product}`,
-      html: `
-        <p>Hola,</p>
-        <p><strong>${opts.product}</strong> bajó de precio.</p>
-        <ul>
-          <li>Antes: ${money.format(opts.before)}</li>
-          <li>Ahora: <strong>${money.format(opts.after)}</strong> en ${opts.store}</li>
-          <li>Ahorrás: ${money.format(ahorro)}</li>
-        </ul>
-        <p><a href="${opts.url}">Ver en Precios Super San Juan</a></p>
-        <p style="color:#666;font-size:12px">Recibiste este mail porque pediste una alerta de precio.</p>
-      `,
-    }),
-  });
-
-  if (!res.ok) {
-    console.error("[alertas] Resend error", await res.text());
-    return false;
-  }
-  return true;
 }

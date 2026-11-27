@@ -11,21 +11,13 @@ const money = new Intl.NumberFormat("es-AR", {
   maximumFractionDigits: 2,
 });
 
-type PrecioInfo = {
-  bajo: boolean;
-  precio_actual: number;
-  store: string;
-  ahorro: number;
-  gmailUrl: string;
-};
-
 export default function AdminAlertas() {
   const [key, setKey] = useState("");
   const [authed, setAuthed] = useState(false);
   const [alertas, setAlertas] = useState<Alerta[]>([]);
   const [error, setError] = useState("");
+  const [msg, setMsg] = useState("");
   const [loading, setLoading] = useState(false);
-  const [precios, setPrecios] = useState<Record<string, PrecioInfo | { error: string }>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -74,58 +66,32 @@ export default function AdminAlertas() {
     await cargar(key.trim());
   }
 
-  async function revisar(id: string) {
+  async function enviar(id: string, forzar: boolean) {
     setBusyId(id);
     setError("");
+    setMsg("");
     try {
-      const res = await fetch("/api/admin/alertas/precio", {
+      const res = await fetch("/api/admin/alertas/enviar", {
         method: "POST",
         headers: {
           Authorization: `Bearer ${key}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ id }),
+        body: JSON.stringify({ id, forzar }),
       });
       const body = await res.json().catch(() => null);
-      if (!res.ok || !body?.ok) {
-        setPrecios((p) => ({ ...p, [id]: { error: body?.error ?? "Error al consultar." } }));
+      if (!res.ok) {
+        setError(body?.error ?? "No se pudo enviar.");
         return;
       }
-      setPrecios((p) => ({
-        ...p,
-        [id]: {
-          bajo: body.bajo,
-          precio_actual: body.precio_actual,
-          store: body.store,
-          ahorro: body.ahorro,
-          gmailUrl: body.gmailUrl,
-        },
-      }));
+      setMsg(
+        `Enviado a ${body.email} (${body.via}). Ahora ${money.format(body.precio_actual)} en ${body.store}.`,
+      );
+      await cargar(key);
     } catch {
-      setPrecios((p) => ({ ...p, [id]: { error: "No se pudo consultar." } }));
+      setError("No se pudo conectar.");
     } finally {
       setBusyId(null);
-    }
-  }
-
-  async function enviarConGmail(id: string) {
-    const info = precios[id];
-    if (!info || "error" in info) {
-      await revisar(id);
-      return;
-    }
-    window.open(info.gmailUrl, "_blank", "noopener,noreferrer");
-    // Marcamos notificada si bajó, para no repetir
-    if (info.bajo) {
-      await fetch("/api/admin/alertas/precio", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${key}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ id, marcar: true }),
-      });
-      await cargar(key);
     }
   }
 
@@ -178,7 +144,7 @@ export default function AdminAlertas() {
         <div>
           <h1 className="text-xl font-bold">Admin · Alertas de precio</h1>
           <p className="text-sm text-neutral-600">
-            Revisá precios y abrí Gmail con el aviso listo. Lo mandás vos desde tu cuenta.
+            Tocá <strong>Enviar aviso</strong> y el mail sale solo (Gmail o Resend). No se abre tu bandeja.
           </p>
         </div>
         <button
@@ -191,6 +157,7 @@ export default function AdminAlertas() {
       </div>
 
       {error && <p className="mb-3 text-sm text-red-600">{error}</p>}
+      {msg && <p className="mb-3 text-sm text-emerald-700">{msg}</p>}
       {loading && <p className="text-sm text-neutral-500">Cargando…</p>}
 
       {!loading && alertas.length === 0 && (
@@ -200,74 +167,58 @@ export default function AdminAlertas() {
       )}
 
       <ul className="space-y-3">
-        {alertas.map((a) => {
-          const info = precios[a.id];
-          return (
-            <li
-              key={a.id}
-              className={`rounded-xl border bg-white p-4 shadow-sm ${a.activa ? "border-black/10" : "border-neutral-200 opacity-70"}`}
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="font-semibold leading-snug">{a.product_name}</p>
-                  <p className="mt-1 text-sm text-neutral-700">
-                    <a className="text-emerald-800 underline" href={`mailto:${a.email}`}>
-                      {a.email}
-                    </a>
-                  </p>
-                  <p className="mt-1 text-xs text-neutral-500">
-                    Referencia: {money.format(Number(a.precio_referencia))}
-                    {a.store_referencia ? ` · ${a.store_referencia}` : ""} · EAN {a.ean}
-                    {!a.activa && " · inactiva"}
-                    {a.last_notified_at && ` · último aviso ${new Date(a.last_notified_at).toLocaleString("es-AR")}`}
-                  </p>
-                </div>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                    a.activa ? "bg-emerald-100 text-emerald-800" : "bg-neutral-100 text-neutral-600"
-                  }`}
-                >
-                  {a.activa ? "Activa" : "Off"}
-                </span>
-              </div>
-
-              {info && "error" in info && <p className="mt-2 text-sm text-red-600">{info.error}</p>}
-              {info && !("error" in info) && (
-                <p className={`mt-2 text-sm font-medium ${info.bajo ? "text-emerald-700" : "text-neutral-600"}`}>
-                  Ahora: {money.format(info.precio_actual)} en {info.store}
-                  {info.bajo ? ` · bajó, ahorrás ${money.format(info.ahorro)}` : " · no bajó lo suficiente"}
+        {alertas.map((a) => (
+          <li
+            key={a.id}
+            className={`rounded-xl border bg-white p-4 shadow-sm ${a.activa ? "border-black/10" : "border-neutral-200 opacity-70"}`}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="font-semibold leading-snug">{a.product_name}</p>
+                <p className="mt-1 text-sm text-neutral-700">{a.email}</p>
+                <p className="mt-1 text-xs text-neutral-500">
+                  Referencia: {money.format(Number(a.precio_referencia))}
+                  {a.store_referencia ? ` · ${a.store_referencia}` : ""} · EAN {a.ean}
+                  {a.last_notified_at && ` · último aviso ${new Date(a.last_notified_at).toLocaleString("es-AR")}`}
                 </p>
-              )}
-
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={busyId === a.id}
-                  onClick={() => revisar(a.id)}
-                  className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 disabled:opacity-60"
-                >
-                  {busyId === a.id ? "Consultando…" : "1. Revisar precio"}
-                </button>
-                <button
-                  type="button"
-                  disabled={!info || "error" in info}
-                  onClick={() => enviarConGmail(a.id)}
-                  className="rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
-                >
-                  2. Abrir Gmail y enviar
-                </button>
-                <button
-                  type="button"
-                  disabled={busyId === a.id}
-                  onClick={() => toggleActiva(a)}
-                  className="rounded-lg border border-neutral-300 px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50"
-                >
-                  {a.activa ? "Desactivar" : "Reactivar"}
-                </button>
               </div>
-            </li>
-          );
-        })}
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                  a.activa ? "bg-emerald-100 text-emerald-800" : "bg-neutral-100 text-neutral-600"
+                }`}
+              >
+                {a.activa ? "Activa" : "Off"}
+              </span>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={busyId === a.id}
+                onClick={() => enviar(a.id, false)}
+                className="rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+              >
+                {busyId === a.id ? "Enviando…" : "Enviar aviso (si bajó)"}
+              </button>
+              <button
+                type="button"
+                disabled={busyId === a.id}
+                onClick={() => enviar(a.id, true)}
+                className="rounded-lg border border-amber-500 bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-950 hover:bg-amber-100 disabled:opacity-60"
+              >
+                Forzar envío (prueba)
+              </button>
+              <button
+                type="button"
+                disabled={busyId === a.id}
+                onClick={() => toggleActiva(a)}
+                className="rounded-lg border border-neutral-300 px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50"
+              >
+                {a.activa ? "Desactivar" : "Reactivar"}
+              </button>
+            </div>
+          </li>
+        ))}
       </ul>
     </main>
   );
