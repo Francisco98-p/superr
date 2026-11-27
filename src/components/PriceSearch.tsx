@@ -8,6 +8,7 @@ import { normalizeQuery } from "@/lib/query";
 import BarcodeScanner, { ScannerHelp } from "@/components/BarcodeScanner";
 import NearestStore, { CercaniaContext, DistanciaTag } from "@/components/NearestStore";
 import { AddToListButton, ListaProvider, ShoppingListPanel } from "@/components/ShoppingList";
+import PriceAlertButton from "@/components/PriceAlertButton";
 import type { Cercana } from "@/lib/cercania";
 import { STORE_IDS, STORES } from "@/lib/stores";
 import type { ComparisonGroup, OffersResponse, Product, SearchResponse, StoreId } from "@/lib/types";
@@ -199,6 +200,7 @@ function ComparisonCard({
         Precios del {formatWhen(oldest(group.offers.map((o) => o.fetchedAt)))}
       </p>
       <AddToListButton group={group} />
+      <PriceAlertButton group={group} />
     </article>
   );
 }
